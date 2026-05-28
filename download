@@ -1,0 +1,60 @@
+-- ─────────────────────────────────────────────────────────────────────────
+-- Plural Dividendos Dashboard — Allowlist setup
+-- Cole TODO este arquivo no SQL Editor do Supabase e clique em "Run"
+-- (Dashboard → SQL Editor → New query)
+-- ─────────────────────────────────────────────────────────────────────────
+
+-- 1. Table: list of authorized emails
+CREATE TABLE IF NOT EXISTS allowed_emails (
+  email      text PRIMARY KEY,
+  active     boolean NOT NULL DEFAULT true,
+  added_by   text,
+  added_at   timestamptz NOT NULL DEFAULT now(),
+  notes      text
+);
+
+COMMENT ON TABLE allowed_emails IS
+  'Lista de emails autorizados a acessar o dashboard. ' ||
+  'Apenas emails listados aqui (com active=true) podem fazer login.';
+
+-- 2. Enable Row Level Security
+ALTER TABLE allowed_emails ENABLE ROW LEVEL SECURITY;
+
+-- 3. RLS policy: authenticated users can read only their own row
+--    (Used by the AuthGuard on login to verify their own access.
+--     Anonymous users see nothing — auth flow handles that gracefully.)
+DROP POLICY IF EXISTS "Users can check their own allowlist entry" ON allowed_emails;
+CREATE POLICY "Users can check their own allowlist entry"
+  ON allowed_emails FOR SELECT
+  TO authenticated
+  USING (lower(email) = lower(auth.jwt()->>'email'));
+
+-- 4. Seed initial team members
+--    EDITAR ESTA PARTE com os emails reais do time da Plural
+INSERT INTO allowed_emails (email, added_by, notes) VALUES
+  ('adler@plural.com.br',   'system', 'Portfolio Manager'),
+  ('roberto@plural.com.br', 'system', 'Gestor responsável - CFA')
+  -- ('analista2@plural.com.br', 'system', 'Analista'),
+  -- ('analista3@plural.com.br', 'system', 'Analista'),
+  -- ('analista4@plural.com.br', 'system', 'Analista')
+ON CONFLICT (email) DO NOTHING;
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- Como gerenciar o allowlist depois:
+-- ─────────────────────────────────────────────────────────────────────────
+-- Adicionar novo membro:
+--   INSERT INTO allowed_emails (email, added_by, notes)
+--   VALUES ('novo@plural.com.br', 'adler', 'Novo analista');
+--
+-- Desativar acesso (sem deletar histórico):
+--   UPDATE allowed_emails SET active = false
+--   WHERE email = 'ex.funcionario@plural.com.br';
+--
+-- Reativar acesso:
+--   UPDATE allowed_emails SET active = true WHERE email = '...';
+--
+-- Listar todos:
+--   SELECT email, active, added_at FROM allowed_emails ORDER BY added_at;
+--
+-- Tudo pode ser feito também pela UI: Dashboard Supabase → Table Editor → allowed_emails
+-- ─────────────────────────────────────────────────────────────────────────

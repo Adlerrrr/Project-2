@@ -1,0 +1,210 @@
+# Plural Dividendos FIA — Dashboard
+
+Dashboard interno do fundo Plural Dividendos para acompanhamento de posições, performance e análise comparativa contra benchmarks (IBOV/IDIV). Acesso restrito ao time via autenticação Supabase com magic link.
+
+## Stack
+
+- **React 18** + **Vite 5** (build tool moderno e rápido)
+- **Recharts** para visualizações
+- **Supabase** para autenticação (magic link + allowlist)
+- **TradingView widgets** (iframe srcDoc) para gráficos de mercado
+- Sem backend próprio: dados vêm de Yahoo Finance, Status Invest, B3 e RSS feeds públicos
+
+## Setup completo — passo a passo
+
+### 1. Criar projeto Supabase (gratuito)
+
+1. Acesse [supabase.com](https://supabase.com) e crie uma conta (login com GitHub funciona)
+2. Crie um novo projeto:
+   - Nome: `plural-dashboard`
+   - Senha do banco: gere uma forte e guarde
+   - Região: `South America (São Paulo)`
+3. Aguarde 1-2 minutos enquanto o projeto provisiona
+
+### 2. Configurar autenticação
+
+No dashboard do Supabase recém-criado:
+
+1. **Authentication → Providers → Email**: confirme que está habilitado (vem por padrão)
+2. **Authentication → URL Configuration**:
+   - **Site URL**: `http://localhost:5173` (durante desenvolvimento)
+   - **Redirect URLs**: adicione tanto `http://localhost:5173` quanto a URL final de produção (ex: `https://plural-dashboard.vercel.app`)
+3. **Authentication → Email Templates → Magic Link**: opcionalmente customize o email (assunto, texto)
+
+### 3. Criar tabela de allowlist
+
+1. Vá em **SQL Editor → New query**
+2. Cole o conteúdo de `supabase/setup.sql` (está neste repositório)
+3. **Edite os emails do time** na seção `INSERT INTO allowed_emails` antes de rodar
+4. Clique em **Run**
+
+Pronto — a tabela `allowed_emails` está criada com Row Level Security ativo. Apenas emails listados ali (com `active=true`) podem entrar.
+
+### 4. Pegar as credenciais
+
+No dashboard do Supabase:
+
+1. **Settings → API**
+2. Copie:
+   - **Project URL** (ex: `https://xxx.supabase.co`)
+   - **anon public key** (começa com `eyJ...`)
+
+### 5. Configurar localmente
+
+```bash
+# Pré-requisito: Node.js 18+ instalado (https://nodejs.org)
+
+# 1. Copiar template de env
+cp .env.example .env
+
+# 2. Editar .env com as credenciais do passo 4
+# VITE_SUPABASE_URL=https://xxx.supabase.co
+# VITE_SUPABASE_ANON_KEY=eyJ...
+
+# 3. Instalar dependências
+npm install
+
+# 4. Rodar em modo desenvolvimento
+npm run dev
+# Abre em http://localhost:5173 — tela de login aparece primeiro
+```
+
+### 6. Testar o login
+
+1. No browser em `localhost:5173`, digite um email que está no allowlist
+2. Vá no email, clique no link recebido
+3. Você é redirecionado autenticado para o dashboard
+
+> Se o email **não** estiver no allowlist, o login funciona mas a tela de "Acesso negado" aparece.
+
+## Build de produção
+
+```bash
+npm run build
+# Gera pasta dist/ pronta para deploy
+```
+
+## Deploy no Netlify (recomendado)
+
+O projeto já inclui `netlify.toml` configurado com o redirect SPA necessário para o magic link funcionar.
+
+### Opção A — via Git (recomendado, deploy automático)
+
+1. Suba o projeto no GitHub (ver seção abaixo)
+2. Em [app.netlify.com](https://app.netlify.com) → **Add new site → Import an existing project**
+3. Conecte o repositório GitHub
+4. O Netlify detecta o `netlify.toml` automaticamente:
+   - Build command: `npm run build`
+   - Publish directory: `dist`
+5. **Antes de clicar em Deploy**, vá em **Site settings → Environment variables** e adicione:
+   - `VITE_SUPABASE_URL` = `https://xxx.supabase.co`
+   - `VITE_SUPABASE_ANON_KEY` = `eyJ...`
+6. Deploy. Cada `git push` futuro re-deploya automaticamente.
+
+### Opção B — via CLI
+
+```bash
+npm install -g netlify-cli
+netlify login
+netlify init        # conecta ou cria o site
+netlify env:set VITE_SUPABASE_URL "https://xxx.supabase.co"
+netlify env:set VITE_SUPABASE_ANON_KEY "eyJ..."
+netlify deploy --prod
+```
+
+### Passo crítico pós-deploy
+
+Volte ao **Supabase → Authentication → URL Configuration** e adicione a URL final do Netlify (ex: `https://plural-dashboard.netlify.app`) tanto em **Site URL** quanto em **Redirect URLs**. Sem isso, o magic link redireciona para localhost e não funciona em produção.
+
+> **Por que o `netlify.toml` é necessário:** o magic link do Supabase volta para uma URL com fragmento (`#access_token=...`). Sem o redirect SPA `/* → /index.html`, o Netlify retorna 404 nessas rotas. O arquivo já está incluído e resolve isso.
+
+## Deploy no Vercel (alternativa)
+
+```bash
+npm install -g vercel
+vercel
+# Configurar VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY em Settings → Environment Variables
+# Adicionar URL de produção em Supabase → Auth → Redirect URLs
+```
+
+O Vercel detecta Vite automaticamente; o redirect SPA é tratado por padrão (não precisa de config extra).
+
+## Subir no GitHub
+
+```bash
+git init
+git add .
+git commit -m "Initial commit: Plural Dividendos dashboard"
+
+# Criar repositório PRIVADO no github.com, depois:
+git branch -M main
+git remote add origin git@github.com:SEU_USUARIO/plural-dashboard.git
+git push -u origin main
+```
+
+> O `.env` está no `.gitignore` e **não** será commitado. As chaves `anon` do Supabase são seguras de expor (são restritas pelo RLS), mas mantemos no `.env` por boa prática.
+
+## Estrutura
+
+```
+plural-dashboard/
+├── src/
+│   ├── main.jsx           # Entry point — wrap em AuthGuard
+│   ├── AuthGuard.jsx      # Login flow + verificação de allowlist
+│   ├── supabase.js        # Cliente Supabase
+│   └── Dashboard.jsx      # Componente principal do dashboard
+├── public/                # Assets estáticos
+├── supabase/
+│   └── setup.sql          # Schema + allowlist inicial
+├── .env.example           # Template de variáveis de ambiente
+├── .gitignore             # Inclui .env
+├── netlify.toml           # Config Netlify (build + redirect SPA)
+├── index.html             # HTML root
+├── package.json           # Dependências
+├── vite.config.js         # Config do Vite
+├── README.md              # Este arquivo
+└── CLAUDE.md              # Contexto para Claude Code
+```
+
+## Abas do dashboard
+
+1. **Posições** — listagem completa do portfólio com setor, exposição, peso relativo
+2. **Setores** — pie chart e ranking de exposição setorial
+3. **Exposição** — bar chart de exposição por ativo
+4. **Over / Under** — comparação de pesos vs IBOV e IDIV (busca automática na B3)
+5. **Market Watch** — gráficos TradingView com busca livre por qualquer ticker
+6. **Performance** — preço atual + variações (Dia, Semana, Mês, YTD, 12m, 24m)
+7. **Notícias** — agregação de RSS de fontes brasileiras e internacionais com tagging
+8. **Stock Guide** — múltiplos e indicadores fundamentalistas via Status Invest
+
+## Atualizando a posição diária
+
+A posição inicial está hardcoded em `Dashboard.jsx`. Para atualizar, basta arrastar o CSV exportado da planilha diária na zona "Importar CSV" do header — o parser reconhece o formato automaticamente.
+
+## Gerenciar usuários (allowlist)
+
+Tudo pelo painel Supabase → **Table Editor → allowed_emails**. Você pode:
+
+- **Adicionar:** clique em Insert row, preencha email + active=true
+- **Remover acesso:** mude `active` para `false` (preserva histórico)
+- **Reativar:** mude `active` de volta para `true`
+
+Ou via SQL no SQL Editor (exemplos no comentário de `setup.sql`).
+
+## Limitações conhecidas
+
+- **Proxy CORS público** (`corsproxy.io`) usado para Yahoo, B3 e Status Invest. Estável, mas é um ponto único de falha externa. Para produção, considerar self-host de proxy via Cloudflare Worker.
+- **Status Invest** pode bloquear via Cloudflare em horários de pico — a aba Stock Guide trata isso graciosamente, mas pode exigir retry.
+- **Yahoo Finance API não-oficial** — pode mudar sem aviso.
+- **Magic link expira em 1 hora** — comportamento padrão do Supabase, configurável.
+
+## Próximos passos sugeridos
+
+- [ ] Persistir histórico de posições (tabela Supabase) para gráfico de evolução do PL
+- [ ] Cache local (IndexedDB) das cotações para reduzir requests
+- [ ] Self-hosted CORS proxy via Cloudflare Worker
+- [ ] Auditoria de acesso (tabela `access_log` no Supabase)
+
+---
+
+**Plural Gestão · Uso interno restrito**
